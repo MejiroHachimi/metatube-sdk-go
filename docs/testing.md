@@ -2,7 +2,7 @@
 
 ## 按变更选择验证
 
-所有命令在仓库根目录执行。需要 Go 1.26.0+；`-race` 需要 CGO 和 C 编译器，容器测试另需 Docker 与 Python 3。先运行 `go version`、`docker info` 确认工具可用。`make run` / `make build` 使用 `cmd/metatube`；`make build` 的纯 Go 构建与生产容器的原生 WebP 路径不同。
+所有命令在仓库根目录执行。需要 Go 1.27.4+；`-race` 需要 CGO 和 C 编译器，容器测试另需 Docker 与 Python 3。先运行 `go version`、`docker info` 确认工具可用。`make run` / `make build` 使用 `cmd/metatube`；`make build` 的纯 Go 构建与生产容器的原生 WebP 路径不同。
 
 | 改动 | 验证 |
 | --- | --- |
@@ -39,6 +39,8 @@ python3 scripts/smoke.py metatube:test
 冒烟脚本会调用宿主机 `go` 构建图片 HTTP 夹具，自动创建并清理专用容器/卷。不要把它换成真实用户数据库。
 
 完整检查范围以 [.github/workflows/test.yml](https://github.com/MejiroHachimi/metatube-sdk-go/blob/main/.github/workflows/test.yml) 为准。`make verify` 不包含原生镜像、纯 Go 回退测试或容器冒烟；CI 额外保存 `test-coverage` 附件并运行限资源负载检查。负载测试只针对 `loadtest` 镜像创建的一次性测试服务，命令与实验条件见 [原生 WebP 测试记录](native-webp-testing.md#复现)。
+
+负载脚本先测试冷图突发、队列溢出和混合流量，也可以加 `--soak-requests 1000`，在 16 路并发下重复请求已缓存的 WebP 和 SQLite 元数据。脚本检查 503 是否附带 `Retry-After`、服务是否恢复就绪，并报告持续请求的 P95 延迟。这个选项用于检查缓存和数据库访问路径，处理全量冷图请使用独立的测试实例和代表性样本。
 
 需要代理 CA 时，可对上面每条 `docker build` 增加 `--secret id=proxy_ca,src=/path/to/trusted-ca-bundle.pem`；运行中的外部 HTTPS 请求还需相应运行时信任配置，见执行环境指引。不要关闭 TLS 校验。
 
@@ -107,3 +109,16 @@ python3 scripts/check_actor_fields.py http://127.0.0.1:8080
 这些测试不依赖真实第三方站点，也没有启动 Jellyfin/Emby 客户端。实际站点抓取、反爬限制和客户端显示兼容性需要另行验证。
 
 PostgreSQL 的连接、迁移和查询分支已删除。`lib/pq` 仅用于保留旧 SQLite 数组字段的序列化兼容；`gorm.io/driver/postgres` 在模块图中仍是 `gorm.io/datatypes` 上游测试的间接依赖，不是本服务可用的数据库后端。
+
+## 同步上游 `7c837fb` 后的 HTTP 压测
+
+使用 Go 1.27.5 和原生 libwebp 构建，服务和本地图片夹具绑定在同一逻辑 CPU。测试使用合成图片和预填充的 SQLite；热缓存场景先预热 WebP，再与 SQLite 查询各占一半请求。
+
+| 场景 | 结果 |
+| --- | --- |
+| 4 张 4000×5000 冷图 | 全部 200，11.24 秒 |
+| 32 张同分辨率冷图同时请求 | 9 个 200、12 个 503、11 个 504，25.18 秒。503 均带 `Retry-After: 1` |
+| 过载后，8 路元数据 + 8 路冷图 | 全部 200，2.88 秒 |
+| 16 路并发，1,000 个热缓存与 SQLite 请求 | 全部 200，总耗时 1.02 秒，P95 为 32 ms |
+
+服务进程峰值 RSS 约 402 MiB，每轮结束后 `/readyz` 正常。执行环境的 rootless Docker 未施加 512 MiB 的容器内存限制，此次 RSS 仅作观测。CI 在压测前读取 cgroup 的实际 CPU 和内存上限。此结果也不覆盖 1 万张冷图、真实数据源或本次版本在 Heroku 上的吞吐。

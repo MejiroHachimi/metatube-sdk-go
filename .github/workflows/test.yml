@@ -28,4 +28,6 @@ jobs:
           docker build --target loadtest -t metatube:loadtest .
           docker run -d --name metatube-loadtest --memory=512m --memory-swap=512m --cpus=1 -p 127.0.0.1:18080:8080 metatube:loadtest
           trap 'docker logs metatube-loadtest; docker rm -f metatube-loadtest' EXIT
+          test "$(docker exec metatube-loadtest cat /sys/fs/cgroup/memory.max)" = 536870912
+          docker exec metatube-loadtest awk '$1 == $2 { ok = 1 } END { exit !ok }' /sys/fs/cgroup/cpu.max
           python3 scripts/loadtest.py http://127.0.0.1:18080

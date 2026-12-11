@@ -1,8 +1,10 @@
 # SDK provenance
 
-This standalone repository includes the MetaTube SDK snapshot from
-https://github.com/MejiroHachimi/metatube-sdk-go at commit
-`19a92ad3263ab7b69636d26d7cc32f531c0a0804` (2026-09-13).
+This standalone repository tracks the SDK from
+https://github.com/metatube-community/metatube-sdk-go. The latest upstream
+merge includes `7c837fb35b9db85a8d614e1c9aacda3271570f63` (2026-12-06).
+The fork maintains its own service entry point, API contract, Docker images,
+and release workflows.
 The upstream Go module name is retained so internal imports remain self-contained.
 No sibling checkout or local module replacement is required.
 

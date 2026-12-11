@@ -1,4 +1,4 @@
-FROM golang:1.26.8-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src
 ENV CGO_ENABLED=1 GOTOOLCHAIN=local GOMAXPROCS=4 GOFLAGS="-mod=readonly -p=4"
 RUN --mount=type=secret,id=proxy_ca \

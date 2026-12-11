@@ -52,7 +52,7 @@ docker compose up --build -d
 
 ## 开发与验证
 
-需要 Go 1.26.0+，Docker 构建固定使用 Go 1.26.8。Docker 使用动态链接和原生 libwebp；本地未安装动态库时可以使用纯 Go 回退，但资源占用不同。
+需要 Go 1.27.4+，Docker 构建固定使用 Go 1.27.5。Docker 使用动态链接和原生 libwebp；本地未安装动态库时可以使用纯 Go 回退，但资源占用不同。
 
 ```sh
 make run

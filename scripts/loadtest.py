@@ -4,14 +4,22 @@
 Usage: python3 scripts/loadtest.py https://your-test-app.herokuapp.com
 Run against a disposable app built with --target loadtest, never user data.
 """
+import argparse
 import concurrent.futures
 import json
-import sys
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 
-base = sys.argv[1].rstrip("/")
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("url", help="URL of the disposable loadtest service")
+parser.add_argument("--soak-requests", type=int, default=0,
+                    help="additional mixed cache-hit/SQLite requests at concurrency 16")
+args = parser.parse_args()
+if not 0 <= args.soak_requests <= 10000:
+    parser.error("--soak-requests must be between 0 and 10000")
+base = args.url.rstrip("/")
 
 
 def fetch(path, timeout=35):
@@ -26,7 +34,8 @@ def fetch(path, timeout=35):
             assert response.headers["Content-Type"] == "image/webp"
             assert body[:4] == b"RIFF" and body[8:12] == b"WEBP"
         return {"status": response.status, "seconds": round(time.monotonic()-start, 3),
-                "bytes": len(body), "cache": response.headers.get("X-Cache")}
+                "bytes": len(body), "cache": response.headers.get("X-Cache"),
+                "retry_after": response.headers.get("Retry-After")}
 
 
 deadline = time.monotonic() + 60
@@ -58,6 +67,7 @@ for label, kinds, expected in [
         results = list(pool.map(fetch, paths))
     assert all(item["status"] in expected for item in results), results
     assert any(item["status"] == 200 for item in results), results
+    assert all(item["retry_after"] == "1" for item in results if item["status"] == 503), results
     assert fetch("/readyz")["status"] == 200
     print(json.dumps({"case":label,"seconds":round(time.monotonic()-start,3),
                       "results":results}), flush=True)
@@ -76,3 +86,21 @@ for label, paths in [
     assert fetch("/readyz")["status"] == 200
     print(json.dumps({"case": label, "seconds": round(time.monotonic()-start, 3),
                       "results": results}), flush=True)
+
+if args.soak_requests:
+    image_path = "/v1/images/primary/FANZA/small00039?pos=0.25"
+    metadata_path = "/v1/movies/FANZA/small00039"
+    assert fetch(image_path)["status"] == 200
+    paths = [image_path if i % 2 == 0 else metadata_path for i in range(args.soak_requests)]
+    start = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+        results = list(pool.map(fetch, paths))
+    histogram = Counter(item["status"] for item in results)
+    assert histogram == {200: len(paths)}, histogram
+    assert all(item["cache"] == "HIT" for item in results[::2]), "expected warm WebP cache"
+    assert fetch("/readyz")["status"] == 200
+    latencies = sorted(item["seconds"] for item in results)
+    p95_index = (95 * len(latencies) + 99) // 100 - 1
+    print(json.dumps({"case": "warm-mixed-soak", "seconds": round(time.monotonic()-start, 3),
+                      "status_counts": histogram, "p95_seconds": latencies[p95_index],
+                      "requests": len(paths), "concurrency": 16}), flush=True)
