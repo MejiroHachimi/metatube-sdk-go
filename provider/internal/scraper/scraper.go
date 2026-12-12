@@ -8,6 +8,7 @@ import (
 	"go.uber.org/atomic"
 	"golang.org/x/text/language"
 
+	"github.com/metatube-community/metatube-sdk-go/internal/upstream"
 	"github.com/metatube-community/metatube-sdk-go/provider"
 )
 
@@ -39,6 +40,7 @@ func NewScraper(name, base string, priority float64, lang language.Tag, opts ...
 		language: lang,
 		c:        colly.NewCollector(),
 	}
+	s.c.WithTransport(upstream.Observe(nil, name))
 	for _, opt := range opts {
 		// Apply options.
 		if err := opt(s); err != nil {

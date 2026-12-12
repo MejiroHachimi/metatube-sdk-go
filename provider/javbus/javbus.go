@@ -45,7 +45,7 @@ type JavBus struct {
 
 func New() *JavBus {
 	return &JavBus{
-		Fetcher: fetch.Default(&fetch.Config{Referer: baseURL}),
+		Fetcher: fetch.Default(&fetch.Config{Referer: baseURL, Source: "JavBus.image"}),
 		Scraper: scraper.NewDefaultScraper(
 			Name, baseURL, Priority,
 			language.Japanese,

@@ -21,7 +21,7 @@ func (e *Engine) initLogger() {
 }
 
 func (e *Engine) initFetcher() {
-	e.fetcher = fetch.Default(&fetch.Config{Timeout: e.timeout})
+	e.fetcher = fetch.Default(&fetch.Config{Timeout: e.timeout, Source: "engine.image"})
 }
 
 // initActorProviders initializes actor providers.

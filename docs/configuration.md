@@ -57,6 +57,8 @@ SDK 的 `MT_*` provider 配置见[数据源适配](integrations/providers.md#pro
 
 ## 请求耗时日志
 
+默认采集器和 SDK 的 Fetch 客户端在 HTTP 传输层记录 `metatube_upstream`。每个进程的 `seq` 从 1 开始，每次 RoundTrip 计一次，包括重定向和客户端重试。按静态 `source`、方法、状态统计。JavBus 的页面和图片分别标为 `JavBus` 与 `JavBus.image`，Gfriends 索引为 `Gfriends.index`。这些是出站尝试数，不能与 MediaCenter 到本服务的请求数混用。独立客户端、覆盖采集器底层传输的自定义代理或连接层内部重放不在统计内。
+
 每个进程在计算任务结束时最多每 10 秒输出一次 `metatube_memory`，包含 Linux 进程当前与历史峰值 RSS（KiB）、图片缓存估算用量与预算（字节）。进程 RSS 包括原生编码库，但不等同于整台 dyno 的计费用量。没有任务时无轮询。
 
 同一作品的多种裁切共享已经核验归属的压缩原图。只有显式 URL 的主图和缩略图在成功编码后保存不超过 2 MiB 的原图。原图与成品共用同一个 `IMAGE_CACHE_MB` 限额和到期策略。命中时 `source_hit=true`，仍需经过像素预算和解码。默认 64 MiB，不额外分配一份原图缓存。

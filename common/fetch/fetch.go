@@ -12,11 +12,14 @@ import (
 
 	"github.com/metatube-community/metatube-sdk-go/common/random"
 	"github.com/metatube-community/metatube-sdk-go/errors"
+	"github.com/metatube-community/metatube-sdk-go/internal/upstream"
 )
 
 var DefaultFetcher = Default(&Config{RandomUserAgent: true})
 
 type Config struct {
+	// Static diagnostic label for HTTP attempts. Never include a URL.
+	Source string
 	// Set User-Agent Header.
 	UserAgent string
 
@@ -96,6 +99,11 @@ func Default(cfg *Config) *Fetcher {
 			transport.TLSClientConfig.InsecureSkipVerify = true
 		}
 	}
+	source := cfg.Source
+	if source == "" {
+		source = "fetch"
+	}
+	c.HTTPClient.Transport = upstream.Observe(c.HTTPClient.Transport, source)
 	return New(c.StandardClient(), cfg)
 }
 

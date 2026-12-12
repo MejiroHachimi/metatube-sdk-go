@@ -100,7 +100,7 @@ func (gf *Gfriends) SearchActor(keyword string) (results []*model.ActorSearchRes
 
 var (
 	_fileTree = newFileTree(2 * time.Hour)
-	_fetcher  = fetch.Default(nil)
+	_fetcher  = fetch.Default(&fetch.Config{Source: "Gfriends.index"})
 )
 
 type fileTree struct {
