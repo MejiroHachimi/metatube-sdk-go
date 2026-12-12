@@ -136,6 +136,19 @@ func TestRealImagePipeline(t *testing.T) {
 	if hits.Load() != 1 {
 		t.Fatal("image downloaded repeatedly", hits.Load())
 	}
+	for _, role := range []string{"thumb", "backdrop"} {
+		w := request(handler, "/v1/images/"+role+"/FANZA/test00002?url="+upstream.URL+"/cover.png")
+		if w.Code != 200 {
+			t.Fatal(role, w.Code)
+		}
+		cfg, err := webp.DecodeConfig(bytes.NewReader(w.Body.Bytes()))
+		if err != nil || (role == "thumb" && cfg.Width <= cfg.Height) || (role == "backdrop" && cfg.Height != 40) {
+			t.Fatal(role, cfg, err)
+		}
+	}
+	if hits.Load() != 2 {
+		t.Fatalf("two crops of the explicit cover should share one download, total hits %d", hits.Load())
+	}
 	if w := request(handler, path+"&url=http%3A%2F%2F127.0.0.1%2Fprivate"); w.Code != 400 {
 		t.Fatal("arbitrary URL accepted", w.Code)
 	}

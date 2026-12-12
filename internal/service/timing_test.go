@@ -37,7 +37,11 @@ func TestJobTimingIsPerComputeAndExcludesRequestData(t *testing.T) {
 		}
 	}
 	var event map[string]any
-	if json.Unmarshal(logs.Bytes(), &event) != nil || strings.Contains(logs.String(), "private") ||
+	lines := bytes.Split(bytes.TrimSpace(logs.Bytes()), []byte("\n"))
+	if len(lines) > 2 || (len(lines) == 2 && !bytes.Contains(lines[1], []byte(`"msg":"metatube_memory"`))) {
+		t.Fatal("unexpected additional events", logs.String())
+	}
+	if json.Unmarshal(lines[0], &event) != nil || strings.Contains(logs.String(), "private") ||
 		event["request_id"] != id || event["msg"] != "metatube_job" || event["status"] != float64(200) ||
 		event["queue_ms"] == nil || event["sdk_ms"] == nil || event["fetch_ms"] != float64(17) || event["encode_ms"] != float64(3) {
 		t.Fatal("expected one timing event without request data", logs.String())

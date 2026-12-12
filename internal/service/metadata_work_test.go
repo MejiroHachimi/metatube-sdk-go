@@ -306,7 +306,7 @@ func TestWaitingLimitKeepsHealthAndCacheAvailable(t *testing.T) {
 	}
 	require.Equal(t, http.StatusOK, request(g, "/healthz").Code)
 	require.Equal(t, http.StatusOK, request(g, "/readyz").Code)
-	g.cache.put("/v1/images/thumb/FANZA/cached?", response{http.StatusOK, http.Header{"Content-Type": {"image/webp"}}, []byte("webp")})
+	g.cache.put("/v1/images/thumb/FANZA/cached?", response{status: http.StatusOK, header: http.Header{"Content-Type": {"image/webp"}}, body: []byte("webp")})
 	require.Equal(t, http.StatusOK, request(g, "/v1/images/thumb/FANZA/cached").Code)
 	unblock()
 	for i := 0; i < cfg.MaxWaitingRequests; i++ {

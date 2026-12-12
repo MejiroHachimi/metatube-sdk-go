@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/metatube-community/metatube-sdk-go/imageutil"
@@ -24,9 +25,10 @@ var errNotFound = errors.New("not found")
 const maxResponseBytes = 16 << 20
 
 type response struct {
-	status int
-	header http.Header
-	body   []byte
+	expires time.Time
+	status  int
+	header  http.Header
+	body    []byte
 }
 type capture struct {
 	header   http.Header
@@ -57,10 +59,11 @@ func errorResponse(code int, message string) response {
 	if code == http.StatusServiceUnavailable {
 		header.Set("Retry-After", "1")
 	}
-	return response{code, header, b}
+	return response{status: code, header: header, body: b}
 }
 
 type Gateway struct {
+	lastMemoryLog atomic.Int64
 	next          http.Handler
 	cache         *imageCache
 	imageMu       sync.Mutex
@@ -233,6 +236,7 @@ func (g *Gateway) compute(r *http.Request, image bool) (out response) {
 	started := time.Now()
 	var admitted, sdkStart time.Time
 	var stages imagetiming.Stages
+	var sourceHit bool
 	defer func() {
 		end := time.Now()
 		if admitted.IsZero() {
@@ -250,7 +254,8 @@ func (g *Gateway) compute(r *http.Request, image bool) (out response) {
 			"sdk_ms", end.Sub(sdkStart).Milliseconds(), "total_ms", end.Sub(started).Milliseconds(),
 			"fetch_ms", stages.Fetch.Milliseconds(), "read_ms", stages.Read.Milliseconds(),
 			"pixel_wait_ms", stages.PixelWait.Milliseconds(), "decode_ms", stages.Decode.Milliseconds(),
-			"encode_ms", stages.Encode.Milliseconds(), "bytes", len(out.body))
+			"encode_ms", stages.Encode.Milliseconds(), "source_hit", sourceHit, "bytes", len(out.body))
+		g.logMemory()
 	}()
 	if r.Context().Err() != nil {
 		return errorResponse(504, "upstream request timed out")
@@ -291,6 +296,25 @@ func (g *Gateway) compute(r *http.Request, image bool) (out response) {
 			return errorResponse(400, "image URL must belong to the requested item")
 		}
 	}
+	// Validate ownership before looking up a shared source. Preview
+	// backdrops rarely have other crops, so only primary/thumb seed it.
+	var source imageutil.Source
+	var expires time.Time
+	var sourceKey string
+	if image && g.validateImage != nil && g.cache.capacity > 0 {
+		source.URL = r.URL.Query().Get("url")
+		if source.URL != "" {
+			parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+			sourceKey = "source\x00" + strings.Join(parts[3:], "/") + "\x00" + source.URL
+			if cached, ok := g.cache.get(sourceKey); ok {
+				expires = cached.expires
+				source.Data, sourceHit = cached.body, true
+			}
+			if sourceHit || parts[2] != "backdrop" {
+				r = r.WithContext(imageutil.WithSource(r.Context(), &source))
+			}
+		}
+	}
 	c := &capture{header: make(http.Header)}
 	sdkStart = time.Now()
 	g.next.ServeHTTP(c, r)
@@ -321,13 +345,18 @@ func (g *Gateway) compute(r *http.Request, image bool) (out response) {
 			return errorResponse(502, "invalid upstream image")
 		}
 		header.Set("Content-Type", "image/webp")
-		header.Set("Cache-Control", fmt.Sprintf("public, max-age=3600, s-maxage=%d", int(g.config.CacheTTL.Seconds())))
+		if expires.IsZero() {
+			expires = g.cache.now().Add(g.config.CacheTTL)
+		}
 		for _, k := range []string{"X-MetaTube-Image-Width", "X-MetaTube-Image-Height"} {
 			if v := c.header.Get(k); v != "" {
 				header.Set(k, v)
 			}
 		}
 		sum := sha256.Sum256(body)
+		if !sourceHit && len(source.Data) > 0 && len(source.Data) <= 2<<20 {
+			g.cache.put(sourceKey, response{body: bytes.Clone(source.Data), expires: expires})
+		}
 		header.Set("ETag", `"`+hex.EncodeToString(sum[:])+`"`)
 	} else {
 		var err error
@@ -337,15 +366,19 @@ func (g *Gateway) compute(r *http.Request, image bool) (out response) {
 		}
 		header.Set("Content-Type", "application/json; charset=utf-8")
 	}
-	return response{200, header, body}
+	return response{status: 200, header: header, body: body, expires: expires}
 }
 func jsonResponse(data any) response {
 	b, _ := json.Marshal(map[string]any{"data": data})
-	return response{200, http.Header{"Content-Type": []string{"application/json; charset=utf-8"}, "Cache-Control": []string{"no-store"}}, b}
+	return response{status: 200, header: http.Header{"Content-Type": []string{"application/json; charset=utf-8"}, "Cache-Control": []string{"no-store"}}, body: b}
 }
 func writeResponse(w http.ResponseWriter, r *http.Request, v response) {
 	for k, values := range v.header {
 		w.Header()[k] = append([]string(nil), values...)
+	}
+	if !v.expires.IsZero() {
+		remaining := max(0, int(time.Until(v.expires).Seconds()))
+		w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d, s-maxage=%d", min(remaining, 3600), remaining))
 	}
 	if etag := v.header.Get("ETag"); etag != "" && v.status == 200 {
 		for _, candidate := range strings.Split(r.Header.Get("If-None-Match"), ",") {

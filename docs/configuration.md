@@ -57,6 +57,10 @@ SDK 的 `MT_*` provider 配置见[数据源适配](integrations/providers.md#pro
 
 ## 请求耗时日志
 
+每个进程在计算任务结束时最多每 10 秒输出一次 `metatube_memory`，包含 Linux 进程当前与历史峰值 RSS（KiB）、图片缓存估算用量与预算（字节）。进程 RSS 包括原生编码库，但不等同于整台 dyno 的计费用量。没有任务时无轮询。
+
+同一作品的多种裁切共享已经核验归属的压缩原图。只有显式 URL 的主图和缩略图在成功编码后保存不超过 2 MiB 的原图。原图与成品共用同一个 `IMAGE_CACHE_MB` 限额和到期策略。命中时 `source_hit=true`，仍需经过像素预算和解码。默认 64 MiB，不额外分配一份原图缓存。
+
 服务端每个实际执行的任务输出一条 `metatube_job`。缓存命中无需计算，共享中的请求只记录首个调用的任务。用 32 位小写十六进制 `X-Request-ID` 对应日志中的 `request_id`。不记录请求路径、查询值和认证信息。
 
 `queue_ms` 包含搜索和共享执行名额等待，`validation_ms` 包含图片归属检查，`sdk_ms` 包含下游处理和结果整理。图片的 `fetch_ms`、`read_ms`、`pixel_wait_ms`、`decode_ms`、`encode_ms` 分别记录获取上游响应、读取图片、像素预算等待、解码与 WebP 编码，均在 `sdk_ms` 内。未进入的步骤和不足一毫秒的耗时均记为零。`total_ms` 截止到实际计算结束，可能晚于客户端超时。

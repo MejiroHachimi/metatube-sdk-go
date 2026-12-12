@@ -105,6 +105,11 @@ func (e *ImageEngine) getImageByURL(provider mt.Provider, url string) (img image
 	if err = e.ctx.Err(); err != nil {
 		return
 	}
+	source := imageutil.SourceFor(e.ctx, url)
+	if source != nil && source.Data != nil {
+		img, _, err = imageutil.DecodeSource(e.ctx, nil, source)
+		return
+	}
 	started := time.Now()
 	resp, err := e.Fetch(url, provider)
 	if stages := imagetiming.From(e.ctx); stages != nil {
@@ -114,7 +119,7 @@ func (e *ImageEngine) getImageByURL(provider mt.Provider, url string) (img image
 		return
 	}
 	defer resp.Body.Close()
-	img, _, err = imageutil.DecodeLimitedContext(e.ctx, resp.Body)
+	img, _, err = imageutil.DecodeSource(e.ctx, resp.Body, source)
 	return
 }
 

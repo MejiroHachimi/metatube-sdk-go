@@ -16,9 +16,33 @@ func DecodeLimited(r io.Reader) (image.Image, string, error) {
 	return DecodeLimitedContext(context.Background(), r)
 }
 
+type sourceKey struct{}
+
+// Source is scoped to a single calculation for a verified URL. Compressed
+// data may be reused, but decoding must reserve pixels on every invocation.
+type Source struct {
+	URL  string
+	Data []byte
+}
+
+func WithSource(ctx context.Context, source *Source) context.Context {
+	return context.WithValue(ctx, sourceKey{}, source)
+}
+
+func SourceFor(ctx context.Context, url string) *Source {
+	if s, ok := ctx.Value(sourceKey{}).(*Source); ok && s.URL == url {
+		return s
+	}
+	return nil
+}
+
 // DecodeLimitedContext checks dimensions and waits for processing capacity
 // before allocating decoded pixels. Compressed data is bounded separately.
 func DecodeLimitedContext(ctx context.Context, r io.Reader) (image.Image, string, error) {
+	return DecodeSource(ctx, r, nil)
+}
+
+func DecodeSource(ctx context.Context, r io.Reader, source *Source) (image.Image, string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, "", err
 	}
@@ -26,7 +50,13 @@ func DecodeLimitedContext(ctx context.Context, r io.Reader) (image.Image, string
 	const maxPixels = 20_000_000
 	stages := imagetiming.From(ctx)
 	started := time.Now()
-	data, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
+	var data []byte
+	var err error
+	if source != nil && source.Data != nil {
+		data = source.Data
+	} else {
+		data, err = io.ReadAll(io.LimitReader(r, maxBytes+1))
+	}
 	if stages != nil {
 		stages.Read = time.Since(started)
 	}
@@ -55,5 +85,9 @@ func DecodeLimitedContext(ctx context.Context, r io.Reader) (image.Image, string
 		started = time.Now()
 		defer func() { stages.Decode = time.Since(started) }()
 	}
-	return Decode(bytes.NewReader(data))
+	img, format, err := Decode(bytes.NewReader(data))
+	if err == nil && source != nil {
+		source.Data = data
+	}
+	return img, format, err
 }

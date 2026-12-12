@@ -185,7 +185,7 @@ func TestCacheEvictionExpiryAndOversize(t *testing.T) {
 	now := time.Now()
 	c := newImageCache(600, time.Minute)
 	c.now = func() time.Time { return now }
-	value := response{200, make(http.Header), make([]byte, 200)}
+	value := response{status: 200, header: make(http.Header), body: make([]byte, 200)}
 	c.put("a", value)
 	c.put("b", value)
 	if _, ok := c.get("a"); ok {
@@ -201,5 +201,47 @@ func TestCacheEvictionExpiryAndOversize(t *testing.T) {
 	c.put("huge", response{body: make([]byte, 700)})
 	if c.bytes != 0 {
 		t.Fatal("oversize entry retained")
+	}
+}
+
+func TestCacheExpiresHotEntryBeforeEvictingNewerSource(t *testing.T) {
+	now := time.Now()
+	c := newImageCache(950, time.Minute)
+	c.now = func() time.Time { return now }
+	v := response{body: make([]byte, 200)}
+	c.put("old", v)
+	now = now.Add(30 * time.Second)
+	c.put("new", v)
+	c.get("old")
+	now = now.Add(30 * time.Second)
+	c.put("next", v)
+	if _, ok := c.get("new"); !ok || c.age.Len() != 2 || c.lru.Len() != 2 {
+		t.Fatal("expiration corrupted LRU")
+	}
+	c.put("next", v)
+	if c.age.Len() != 2 || c.bytes > c.capacity {
+		t.Fatal("duplicate cache charge")
+	}
+}
+
+func TestCropInheritsSourceExpiry(t *testing.T) {
+	g := NewGateway(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/webp")
+		w.Write([]byte("crop"))
+	}), testConfig(), func(*http.Request) error { return nil }, nil)
+	now := time.Now()
+	g.cache.now = func() time.Time { return now }
+	end := now.Add(15 * time.Second)
+	g.cache.put("source\x00FANZA/id\x00https://example.org/image", response{body: []byte("source"), expires: end})
+	path := "/v1/images/thumb/FANZA/id?url=https%3A%2F%2Fexample.org%2Fimage"
+	first := request(g, path)
+	var browserTTL, sharedTTL int
+	_, err := fmt.Sscanf(first.Header().Get("Cache-Control"), "public, max-age=%d, s-maxage=%d", &browserTTL, &sharedTTL)
+	if first.Code != 200 || err != nil || browserTTL > 15 || sharedTTL > 15 {
+		t.Fatal(first.Code, first.Header())
+	}
+	now = end
+	if next := request(g, path); next.Header().Get("X-Cache") != "MISS" {
+		t.Fatal("crop outlived source", next.Header())
 	}
 }
