@@ -19,7 +19,7 @@ type imageWork struct {
 func (g *Gateway) startImage(key string, r *http.Request) *imageWork {
 	g.imageMu.Lock()
 	defer g.imageMu.Unlock()
-	if work := g.images[key]; work != nil {
+	if work := g.images[key]; work != nil && work.ctx.Err() == nil {
 		work.users++
 		return work
 	}
@@ -34,7 +34,6 @@ func (g *Gateway) startImage(key string, r *http.Request) *imageWork {
 	request := r.Clone(ctx)
 	request.Method = http.MethodGet
 	go func() {
-		defer func() { <-g.imageJobs }()
 		if value, ok := g.cache.get(key); ok {
 			work.value = value
 		} else {
@@ -47,6 +46,7 @@ func (g *Gateway) startImage(key string, r *http.Request) *imageWork {
 		if g.images[key] == work {
 			delete(g.images, key)
 		}
+		<-g.imageJobs
 		close(work.done)
 		g.imageMu.Unlock()
 	}()

@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/png"
 	"net/http"
@@ -46,6 +47,38 @@ func TestBoundedQueueCoalescesAndRemovesCancelledWork(t *testing.T) {
 	<-first.done
 	g.leaveImage("a", first)
 	require.Equal(t, 200, first.value.status)
+}
+
+func TestImageRetryDoesNotJoinExpiredWork(t *testing.T) {
+	cfg := testConfig()
+	cfg.MaxConcurrent = 1
+	cfg.ImageQueueSize = 1
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	g := NewGateway(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		w.Header().Set("Content-Type", "image/webp")
+		fmt.Fprint(w, "webp")
+	}), cfg, nil, nil)
+	r := httptest.NewRequest("GET", "/v1/images/thumb/FANZA/sample", nil)
+	first := g.startImage("same", r)
+	<-started
+	first.cancel() // Simulate deadline expiry before the previous HTTP waiter unwinds.
+	retry := g.startImage("same", r)
+	close(release)
+	require.NotNil(t, retry)
+	require.False(t, first == retry, "a retry must not inherit the expired job")
+	g.leaveImage("same", first)
+	<-first.done
+	<-retry.done
+	g.leaveImage("same", retry)
+	require.Equal(t, http.StatusGatewayTimeout, first.value.status)
+	require.Equal(t, http.StatusOK, retry.value.status)
+	require.EqualValues(t, 2, calls.Load())
 }
 
 func TestLargeImagesSerializeUntilEncodingCompletes(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -69,6 +70,7 @@ type Gateway struct {
 	metadataJobs  chan struct{}
 	waiters       chan struct{}
 	slots         chan struct{}
+	searchSlots   chan struct{}
 	config        Config
 	excluded      map[string]bool
 	validateImage func(*http.Request) error
@@ -88,7 +90,14 @@ func NewGateway(next http.Handler, c Config, checkImage func(*http.Request) erro
 	if c.MaxWaitingRequests == 0 {
 		c.MaxWaitingRequests = 128
 	}
-	return &Gateway{images: make(map[string]*imageWork), imageJobs: make(chan struct{}, c.MaxConcurrent+c.ImageQueueSize), budget: imageutil.NewBudget(c.ImagePixelBudget), metadata: make(map[metadataKey]*metadataWork), metadataJobs: make(chan struct{}, c.MaxConcurrent+c.MetadataQueueSize), waiters: make(chan struct{}, c.MaxWaitingRequests), next: next, cache: newImageCache(c.CacheBytes, c.CacheTTL), slots: make(chan struct{}, c.MaxConcurrent), config: c, excluded: excluded, validateImage: checkImage, ready: ready}
+	return &Gateway{
+		images: make(map[string]*imageWork), imageJobs: make(chan struct{}, c.MaxConcurrent+c.ImageQueueSize),
+		budget:   imageutil.NewBudget(c.ImagePixelBudget),
+		metadata: make(map[metadataKey]*metadataWork), metadataJobs: make(chan struct{}, c.MaxConcurrent+c.MetadataQueueSize),
+		waiters: make(chan struct{}, c.MaxWaitingRequests), next: next, cache: newImageCache(c.CacheBytes, c.CacheTTL),
+		slots: make(chan struct{}, c.MaxConcurrent), searchSlots: make(chan struct{}, (c.MaxConcurrent+1)/2),
+		config: c, excluded: excluded, validateImage: checkImage, ready: ready,
+	}
 }
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -203,9 +212,32 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// Match route.getSearch: a provider name or a direct URL bypasses fan-out.
+func searchesAllProviders(r *http.Request) bool {
+	if r.URL.Path != "/v1/movies/search" && r.URL.Path != "/v1/actors/search" {
+		return false
+	}
+	query := r.URL.Query()
+	if query.Get("provider") != "" {
+		return false
+	}
+	_, err := url.ParseRequestURI(query.Get("q"))
+	return err != nil
+}
+
 func (g *Gateway) compute(r *http.Request, image bool) (out response) {
 	if r.Context().Err() != nil {
 		return errorResponse(504, "upstream request timed out")
+	}
+	// An all-provider search starts multiple upstream requests. Queue it
+	// before taking a shared SDK slot so details and images can still run.
+	if searchesAllProviders(r) {
+		select {
+		case g.searchSlots <- struct{}{}:
+			defer func() { <-g.searchSlots }()
+		case <-r.Context().Done():
+			return errorResponse(504, "upstream request timed out")
+		}
 	}
 	select {
 	case g.slots <- struct{}{}:

@@ -63,6 +63,82 @@ func TestMetadataCoalescesOnlyOverlappingRequests(t *testing.T) {
 	require.Equal(t, int32(2), calls.Load(), "completed metadata must not be cached")
 }
 
+func TestBroadSearchBurstLeavesRoomForDetailsAndImages(t *testing.T) {
+	cfg := testConfig()
+	cfg.RequestTimeout = 5 * time.Second
+	started := make(chan struct{}, 5)
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unblock)
+	g := NewGateway(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/movies/search", "/v1/actors/search":
+			if r.URL.Query().Get("provider") == "" && r.URL.Query().Get("q") != "https://example.test/item" {
+				started <- struct{}{}
+				<-release
+			}
+		case "/v1/images/thumb/FANZA/sample":
+			w.Header().Set("Content-Type", "image/webp")
+			fmt.Fprint(w, "webp")
+			return
+		}
+		fmt.Fprint(w, `{"data":{}}`)
+	}), cfg, nil, nil)
+	results := make(chan int, 5)
+	for i, kind := range []string{"movies", "actors", "movies", "actors", "movies"} {
+		go func() {
+			results <- request(g, fmt.Sprintf("/v1/%s/search?q=sample%d", kind, i)).Code
+		}()
+	}
+	require.Eventually(t, func() bool { return len(g.metadataJobs) == 5 && len(started) >= 2 }, time.Second, time.Millisecond)
+	require.Never(t, func() bool { return len(started) > 2 }, 50*time.Millisecond, time.Millisecond)
+	require.Equal(t, http.StatusOK, request(g, "/v1/movies/FANZA/sample").Code)
+	require.Equal(t, http.StatusOK, request(g, "/v1/movies/search?q=sample&provider=FANZA").Code)
+	require.Equal(t, http.StatusOK, request(g, "/v1/movies/search?q=https%3A%2F%2Fexample.test%2Fitem").Code)
+	require.Equal(t, http.StatusOK, request(g, "/v1/images/thumb/FANZA/sample").Code)
+	unblock()
+	for range 5 {
+		require.Equal(t, http.StatusOK, <-results)
+	}
+	require.Empty(t, g.slots)
+	require.Empty(t, g.searchSlots)
+	require.Empty(t, g.metadataJobs)
+}
+
+func TestBroadSearchCancellationHoldsOnlyRunningCapacity(t *testing.T) {
+	cfg := testConfig()
+	cfg.MaxConcurrent = 2
+	started := make(chan struct{})
+	release := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(unblock)
+	var calls atomic.Int32
+	g := NewGateway(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		fmt.Fprint(w, `{"data":{}}`)
+	}), cfg, nil, nil)
+	firstKey := metadataKey{url: "active"}
+	first := g.startMetadata(firstKey, httptest.NewRequest("GET", "/v1/movies/search?q=first", nil))
+	<-started
+	g.leaveMetadata(firstKey, first)
+	require.Len(t, g.searchSlots, 1)
+	require.Len(t, g.slots, 1)
+	otherKey := metadataKey{url: "queued"}
+	other := g.startMetadata(otherKey, httptest.NewRequest("GET", "/v1/actors/search?q=second", nil))
+	g.leaveMetadata(otherKey, other)
+	<-other.done
+	require.EqualValues(t, 1, calls.Load())
+	require.Equal(t, http.StatusGatewayTimeout, other.value.status)
+	unblock()
+	<-first.done
+	require.Empty(t, g.slots)
+	require.Empty(t, g.searchSlots)
+	require.Empty(t, g.metadataJobs)
+}
+
 func TestMetadataAuthorizationIsolation(t *testing.T) {
 	cfg := testConfig()
 	cfg.MaxConcurrent = 2
