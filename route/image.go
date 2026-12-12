@@ -5,6 +5,7 @@ import (
 	"image"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/render"
@@ -13,6 +14,7 @@ import (
 	"github.com/metatube-community/metatube-sdk-go/engine"
 	"github.com/metatube-community/metatube-sdk-go/imageutil"
 	"github.com/metatube-community/metatube-sdk-go/imageutil/badge"
+	"github.com/metatube-community/metatube-sdk-go/internal/imagetiming"
 	mt "github.com/metatube-community/metatube-sdk-go/provider"
 )
 
@@ -132,7 +134,12 @@ func getImage(app *engine.Engine, typ imageType) gin.HandlerFunc {
 			return
 		}
 		buf := &bytes.Buffer{}
-		if err = imageutil.EncodeToWebP(buf, img); err != nil {
+		started := time.Now()
+		err = imageutil.EncodeToWebP(buf, img)
+		if stages := imagetiming.From(c.Request.Context()); stages != nil {
+			stages.Encode = time.Since(started)
+		}
+		if err != nil {
 			panic(err)
 		}
 

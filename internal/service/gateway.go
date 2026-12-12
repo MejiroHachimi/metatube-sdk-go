@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/metatube-community/metatube-sdk-go/imageutil"
+	"github.com/metatube-community/metatube-sdk-go/internal/imagetiming"
 )
 
 var errNotFound = errors.New("not found")
@@ -226,6 +228,30 @@ func searchesAllProviders(r *http.Request) bool {
 }
 
 func (g *Gateway) compute(r *http.Request, image bool) (out response) {
+	// One event per SDK job, not per subscriber. Use only the opaque ID
+	// supplied by MediaCenter, never request paths, queries or credentials.
+	started := time.Now()
+	var admitted, sdkStart time.Time
+	var stages imagetiming.Stages
+	defer func() {
+		end := time.Now()
+		if admitted.IsZero() {
+			admitted = end
+		}
+		if sdkStart.IsZero() {
+			sdkStart = end
+		}
+		id := r.Header.Get("X-Request-ID")
+		if len(id) != 32 || strings.Trim(id, "0123456789abcdef") != "" {
+			id = ""
+		}
+		slog.Info("metatube_job", "request_id", id, "image", image, "status", out.status,
+			"queue_ms", admitted.Sub(started).Milliseconds(), "validation_ms", sdkStart.Sub(admitted).Milliseconds(),
+			"sdk_ms", end.Sub(sdkStart).Milliseconds(), "total_ms", end.Sub(started).Milliseconds(),
+			"fetch_ms", stages.Fetch.Milliseconds(), "read_ms", stages.Read.Milliseconds(),
+			"pixel_wait_ms", stages.PixelWait.Milliseconds(), "decode_ms", stages.Decode.Milliseconds(),
+			"encode_ms", stages.Encode.Milliseconds(), "bytes", len(out.body))
+	}()
 	if r.Context().Err() != nil {
 		return errorResponse(504, "upstream request timed out")
 	}
@@ -241,6 +267,7 @@ func (g *Gateway) compute(r *http.Request, image bool) (out response) {
 	}
 	select {
 	case g.slots <- struct{}{}:
+		admitted = time.Now()
 		defer func() { <-g.slots }()
 	case <-r.Context().Done():
 		return errorResponse(504, "upstream request timed out")
@@ -249,7 +276,7 @@ func (g *Gateway) compute(r *http.Request, image bool) (out response) {
 		return errorResponse(504, "upstream request timed out")
 	}
 	if image {
-		ctx, release := g.budget.Scope(r.Context())
+		ctx, release := g.budget.Scope(imagetiming.With(r.Context(), &stages))
 		defer release()
 		r = r.WithContext(ctx)
 	}
@@ -265,6 +292,7 @@ func (g *Gateway) compute(r *http.Request, image bool) (out response) {
 		}
 	}
 	c := &capture{header: make(http.Header)}
+	sdkStart = time.Now()
 	g.next.ServeHTTP(c, r)
 	if r.Context().Err() != nil {
 		return errorResponse(504, "upstream request timed out")

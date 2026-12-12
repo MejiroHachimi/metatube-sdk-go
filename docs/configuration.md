@@ -54,3 +54,9 @@ SDK 的 `MT_*` provider 配置见[数据源适配](integrations/providers.md#pro
 | `MT_ACTOR_PROVIDER_THEPORNDBACTOR__ACCESS_TOKEN` | 空 | ThePornDB 的 API Token；未配置时不参与搜索，也不出现在已启用来源列表中 |
 
 更新环境变量后重启服务。来源优先级默认为 AV-LEAGUE / ThePornDBActor 1000、Gfriends 999；`MT_ACTOR_PROVIDER_AV_LEAGUE__PRIORITY=0` 或 `MT_ACTOR_PROVIDER_GFRIENDS__PRIORITY=0` 可分别禁用来源。ThePornDB 的影片来源仍属于实验构建，不影响默认演员功能。
+
+## 请求耗时日志
+
+服务端每个实际执行的任务输出一条 `metatube_job`。缓存命中无需计算，共享中的请求只记录首个调用的任务。用 32 位小写十六进制 `X-Request-ID` 对应日志中的 `request_id`。不记录请求路径、查询值和认证信息。
+
+`queue_ms` 包含搜索和共享执行名额等待，`validation_ms` 包含图片归属检查，`sdk_ms` 包含下游处理和结果整理。图片的 `fetch_ms`、`read_ms`、`pixel_wait_ms`、`decode_ms`、`encode_ms` 分别记录获取上游响应、读取图片、像素预算等待、解码与 WebP 编码，均在 `sdk_ms` 内。未进入的步骤和不足一毫秒的耗时均记为零。`total_ms` 截止到实际计算结束，可能晚于客户端超时。

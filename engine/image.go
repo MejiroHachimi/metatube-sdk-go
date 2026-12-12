@@ -3,12 +3,14 @@ package engine
 import (
 	"context"
 	"image"
+	"time"
 
 	"github.com/metatube-community/metatube-sdk-go/common/number"
 	R "github.com/metatube-community/metatube-sdk-go/constant"
 	"github.com/metatube-community/metatube-sdk-go/detector"
 	"github.com/metatube-community/metatube-sdk-go/engine/providerid"
 	"github.com/metatube-community/metatube-sdk-go/imageutil"
+	"github.com/metatube-community/metatube-sdk-go/internal/imagetiming"
 	"github.com/metatube-community/metatube-sdk-go/model"
 	mt "github.com/metatube-community/metatube-sdk-go/provider"
 )
@@ -103,7 +105,11 @@ func (e *ImageEngine) getImageByURL(provider mt.Provider, url string) (img image
 	if err = e.ctx.Err(); err != nil {
 		return
 	}
+	started := time.Now()
 	resp, err := e.Fetch(url, provider)
+	if stages := imagetiming.From(e.ctx); stages != nil {
+		stages.Fetch = time.Since(started)
+	}
 	if err != nil {
 		return
 	}
