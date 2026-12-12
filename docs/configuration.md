@@ -1,6 +1,6 @@
 # 环境变量
 
-所有配置均可选。默认排除分类为 `1080p`、`Blu-ray`、`Bluray`、`Blu ray`、`蓝光`、`藍光`、`ブルーレイ`、`Blu-ray（ブルーレイ）`。
+所有配置均可选。
 
 | 环境变量 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -9,7 +9,7 @@
 | `DATA_DIR` | 本地 `./data`；Docker `/data`；Heroku 镜像 `/tmp/metatube` | SQLite 所在目录 |
 | `DSN` | 空 | SQLite 文件路径或 `file:` URI；为空时使用 `DATA_DIR/metadata.db` |
 | `TOKEN` | 空 | 本地无需认证；公网请设置，仅通过 Heroku app.json 模板创建时自动生成 |
-| `EXCLUDED_GENRES` | 上述 8 个分类名 | 英文逗号分隔；显式设为空禁用过滤；设置时替换完整列表 |
+| `EXCLUDED_GENRES` | 下方默认排除名单 | 英文逗号分隔，设置时替换完整列表，显式设为空禁用排除 |
 | `IMAGE_CACHE_MB` | `64` | 成品缓存预算 0–1024 MiB；0 禁用存储 |
 | `IMAGE_CACHE_TTL` | `24h` | 固定缓存有效期，读取不会续期 |
 | `REQUEST_TIMEOUT` | `25s` | HTTP 等待时限，超时返回 JSON 504 |
@@ -23,7 +23,16 @@
 
 分类排除和去重按完整名称匹配，忽略大小写、Unicode NFKC 等价写法（如全角/半角）及连续空白。例如 `１０８０Ｐ` 匹配 `1080p`，`Blu　 ray` 匹配 `Blu ray`；`Not 1080P` 不会被 `1080p` 规则删除。归一化只用于比较，保留项沿用首次出现时的写法和顺序，不改写标题、人物名、制作商、厂牌、系列或图片地址。
 
-如需额外排除 4K 和 720P，设置完整列表，例如：
+未设置 `EXCLUDED_GENRES` 时，服务在返回 `genres` 前排除以下完整名称。该步骤不发起额外网络请求。
+
+| 类别 | 默认排除名单 |
+| --- | --- |
+| 泛分类和出演形式 | `アダルト`、`成人`、`成人向け`、`女優`、`AV女優`、`Adult`、`Adults`、`Actress`、`単体作品`、`Featured Actress` |
+| 发行和附赠宣传 | `独占配信`、`独家发行`、`獨家發行`、`Exclusive Distribution`、`MGSだけのおまけ映像付き` |
+| 清晰度和画面处理 | `720p`、`1080p`、`2160p`、`4K`、`HD`、`Hi-Def`、`ハイビジョン`、`フルハイビジョン`、`デジモ`、`デジタルモザイク`、`Digital Mosaic` |
+| 发行介质 | `Blu-ray`、`Bluray`、`Blu ray`、`蓝光`、`藍光`、`ブルーレイ`、`Blu-ray（ブルーレイ）` |
+
+例如，要保留 `単体作品` 等分类，只过滤以下技术规格，可设置：
 
 ```sh
 EXCLUDED_GENRES='1080p,720p,4K,Blu-ray,Bluray,Blu ray,蓝光,藍光,ブルーレイ,Blu-ray（ブルーレイ）'

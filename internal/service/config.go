@@ -9,7 +9,10 @@ import (
 	"time"
 )
 
-const DefaultExcludedGenres = "1080p,Blu-ray,Bluray,Blu ray,蓝光,藍光,ブルーレイ,Blu-ray（ブルーレイ）"
+const DefaultExcludedGenres = "アダルト,成人,成人向け,女優,AV女優,Adult,Adults,Actress,単体作品,Featured Actress," +
+	"独占配信,独家发行,獨家發行,Exclusive Distribution,MGSだけのおまけ映像付き," +
+	"720p,1080p,2160p,4K,HD,Hi-Def,ハイビジョン,フルハイビジョン,デジモ,デジタルモザイク,Digital Mosaic," +
+	"Blu-ray,Bluray,Blu ray,蓝光,藍光,ブルーレイ,Blu-ray（ブルーレイ）"
 
 type Config struct {
 	Address, DSN, DataDir, Token string

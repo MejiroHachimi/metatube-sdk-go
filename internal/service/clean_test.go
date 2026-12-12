@@ -21,13 +21,23 @@ func TestGenreMatchingPreservesMetadata(t *testing.T) {
 				"１０８０Ｐ", "Ｂｌｕ－ｒａｙ（ブルーレイ）", "Blu\u00a0  ray",
 				"Not 1080P", "４Ｋ", "Drama",
 			},
-			want: []string{"Not 1080P", "４Ｋ", "Drama"},
+			want: []string{"Not 1080P", "Drama"},
+		},
+		{
+			name: "generic and distribution labels do not hide descriptive genres",
+			genres: []string{
+				"ｱﾀﾞﾙﾄ", "女優", "ＡＶ女優", "Adult", "adults", "成人", "成人向け", "Actress",
+				"単体作品", "Featured   Actress", "独占配信", "ＭＧＳだけのおまけ映像付き",
+				"ハイビジョン", "デジモ", "HD", "Digital Mosaic", "SM", "女捜査官",
+				"アイドル・芸能人", "女優デビュー", "VR", "4K restoration",
+			},
+			want: []string{"SM", "女捜査官", "アイドル・芸能人", "女優デビュー", "VR", "4K restoration"},
 		},
 		{
 			name:     "custom exclusions use the same normalization",
 			excluded: []string{" ４Ｋ ", "ＢＬＵ　　ＲＡＹ"},
-			genres:   []string{"4k", "Blu ray", "4K restoration", "1080p"},
-			want:     []string{"4K restoration", "1080p"},
+			genres:   []string{"4k", "Blu ray", "4K restoration", "1080p", "単体作品"},
+			want:     []string{"4K restoration", "1080p", "単体作品"},
 		},
 		{
 			name:     "duplicates preserve first spelling and order",
@@ -40,7 +50,7 @@ func TestGenreMatchingPreservesMetadata(t *testing.T) {
 		},
 		{
 			name:   "fully excluded list stays an empty array",
-			genres: []string{"１０８０Ｐ", "\u3000", ""},
+			genres: []string{"アダルト", "女優", "１０８０Ｐ", "\u3000", ""},
 			want:   []string{},
 		},
 	}
