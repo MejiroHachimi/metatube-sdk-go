@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/gocolly/colly/v2"
 	"golang.org/x/text/language"
@@ -41,6 +42,7 @@ const (
 type JavBus struct {
 	*fetch.Fetcher
 	*scraper.Scraper
+	preferPlural atomic.Bool
 }
 
 func New() *JavBus {
@@ -148,19 +150,32 @@ func (bus *JavBus) GetMovieInfoByURL(rawURL string) (info *model.MovieInfo, err 
 				thumb  = re.ReplaceAllString(info.CoverURL, "/thumb/${1}.${2}")
 				thumbs = re.ReplaceAllString(info.CoverURL, "/thumbs/${1}.${2}")
 			)
-			var mu sync.Mutex
 			d := c.Clone()
-			d.Async = true
+			d.Async = false
 			d.ParseHTTPErrorResponse = false
-			d.OnScraped(func(r *colly.Response) {
-				mu.Lock()
-				defer mu.Unlock()
-				info.ThumbURL = r.Request.URL.String()
+			missing := false
+			d.OnError(func(r *colly.Response, _ error) {
+				missing = r != nil && (r.StatusCode == http.StatusNotFound || r.StatusCode == http.StatusGone)
 			})
-			// Head request to test if is a valid thumb url.
-			d.Head(thumb)
-			d.Head(thumbs)
-			d.Wait()
+			d.OnScraped(func(r *colly.Response) {
+				if r.StatusCode >= 200 && r.StatusCode < 300 {
+					info.ThumbURL = r.Request.URL.String()
+				}
+			})
+			// These are alternate paths for the same thumbnail. Only try
+			// the other spelling if necessary. Remember the convention,
+			// never a prior movie's URL or a negative lookup.
+			plural := bus.preferPlural.Load()
+			if plural {
+				thumb, thumbs = thumbs, thumb
+			}
+			_ = d.Head(thumb)
+			if missing {
+				_ = d.Head(thumbs)
+				if info.ThumbURL != "" {
+					bus.preferPlural.Store(!plural)
+				}
+			}
 		}
 	})
 
