@@ -34,6 +34,7 @@ import (
 	_ "github.com/metatube-community/metatube-sdk-go/provider/mywife"
 	_ "github.com/metatube-community/metatube-sdk-go/provider/pacopacomama"
 	_ "github.com/metatube-community/metatube-sdk-go/provider/pcolle"
+	_ "github.com/metatube-community/metatube-sdk-go/provider/r18dev"
 	_ "github.com/metatube-community/metatube-sdk-go/provider/sod"
 	_ "github.com/metatube-community/metatube-sdk-go/provider/theporndb"
 	_ "github.com/metatube-community/metatube-sdk-go/provider/tokyo-hot"
