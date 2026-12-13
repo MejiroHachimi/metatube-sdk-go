@@ -3460,6 +3460,18 @@
               "type": "string"
             }
           },
+          "actor_refs": {
+            "type": "array",
+            "description": "可选的本站演员署名与人物 ID。JavBus 从作品详情的演员链接提取，独立命名空间使用 uncensored: 前缀。按署名关联 actors，数组位置不保证对应。缺失时仅有署名。",
+            "items": {
+              "type": "object",
+              "required": ["name", "id"],
+              "properties": {
+                "name": { "type": "string" },
+                "id": { "type": "string" }
+              }
+            }
+          },
           "thumb_url": {
             "type": "string"
           },

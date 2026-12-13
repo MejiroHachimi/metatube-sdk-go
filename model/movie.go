@@ -68,6 +68,13 @@ func (m *MovieReviewDetail) IsValid() bool {
 	return m.Author != "" && m.Comment != ""
 }
 
+// MovieActorRef associates a credit with the provider's own person page.
+// Keep the credited name alongside the ID because the API cleans actor lists.
+type MovieActorRef struct {
+	Name string `json:"name"`
+	ID   string `json:"id"`
+}
+
 type MovieInfo struct {
 	ID       string `json:"id" gorm:"primaryKey"`
 	Number   string `json:"number"`
@@ -76,8 +83,9 @@ type MovieInfo struct {
 	Provider string `json:"provider" gorm:"primaryKey"`
 	Homepage string `json:"homepage"`
 
-	Director string         `json:"director"`
-	Actors   pq.StringArray `json:"actors" gorm:"type:text[]"`
+	Director  string          `json:"director"`
+	Actors    pq.StringArray  `json:"actors" gorm:"type:text[]"`
+	ActorRefs []MovieActorRef `json:"actor_refs,omitempty" gorm:"serializer:json;type:text"`
 
 	ThumbURL           string         `json:"thumb_url"`
 	BigThumbURL        string         `json:"big_thumb_url"`

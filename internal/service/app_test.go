@@ -18,6 +18,40 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+func TestActorRefsUpgradePreservesLegacyMovie(t *testing.T) {
+	cfg := testConfig()
+	cfg.DataDir = t.TempDir()
+	db, err := database.Open(&database.Config{DSN: filepath.Join(cfg.DataDir, "metadata.db"), LogLevel: logger.Silent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql, _ := db.DB()
+	defer sql.Close()
+	if err := db.AutoMigrate(&model.MovieInfo{}); err != nil {
+		t.Fatal(err)
+	}
+	item := model.MovieInfo{ID: "OLD-001", Provider: "JavBus", Actors: pq.StringArray{"Original"}}
+	if err := db.Create(&item).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Reproduce the previous SQLite schema in this temporary fixture.
+	if err := db.Exec("ALTER TABLE movie_metadata DROP COLUMN actor_refs").Error; err != nil {
+		t.Fatal(err)
+	}
+	_, closeDB, err := Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeDB()
+	var stored model.MovieInfo
+	if err := db.Select("actors", "actor_refs").First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.Actors) != 1 || stored.Actors[0] != "Original" || len(stored.ActorRefs) != 0 {
+		t.Fatal("legacy actor credits changed during upgrade")
+	}
+}
+
 func TestRealSDKSQLiteAndAuthentication(t *testing.T) {
 	cfg := testConfig()
 	cfg.DataDir = t.TempDir()
@@ -61,6 +95,19 @@ func TestRealSDKSQLiteAndAuthentication(t *testing.T) {
 	}
 	if len(stored.Genres) != 3 || stored.Title != item.Title {
 		t.Fatal("response cleanup changed database")
+	}
+	item.Provider = "JavBus"
+	item.Actors = pq.StringArray{"First", "Second"}
+	item.ActorRefs = []model.MovieActorRef{{Name: "Second", ID: "b2"}}
+	if err := db.Create(&item).Error; err != nil {
+		t.Fatal(err)
+	}
+	r = httptest.NewRequest("GET", "/v1/movies/JavBus/test00001?lazy=true", nil)
+	r.Header.Set("Authorization", "Bearer test-only-token")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || len(result.Data.ActorRefs) != 1 || result.Data.ActorRefs[0] != item.ActorRefs[0] {
+		t.Fatal("cached movie did not preserve the credited actor reference", w.Code)
 	}
 	if w := request(handler, "/readyz"); w.Code != 200 {
 		t.Fatal("database not ready")

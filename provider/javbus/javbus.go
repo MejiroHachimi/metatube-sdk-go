@@ -65,6 +65,8 @@ func New() *JavBus {
 	}
 }
 
+var starPage = regexp.MustCompile(`^/(?:ja/|en/|zh/)?(uncensored/)?star/([A-Za-z0-9_-]+)/?$`)
+
 func (bus *JavBus) NormalizeMovieID(id string) string {
 	return strings.ToUpper(id)
 }
@@ -140,7 +142,19 @@ func (bus *JavBus) GetMovieInfoByURL(rawURL string) (info *model.MovieInfo, err 
 
 	// Actors
 	c.OnXML(`//div[@class="star-name"]`, func(e *colly.XMLElement) {
-		info.Actors = append(info.Actors, e.ChildAttr(`.//a`, "title"))
+		name := e.ChildAttr(`.//a`, "title")
+		info.Actors = append(info.Actors, name)
+		link, err := e.Request.URL.Parse(e.ChildAttr(`.//a`, "href"))
+		if err != nil || !strings.EqualFold(link.Hostname(), e.Request.URL.Hostname()) {
+			return
+		}
+		if parts := starPage.FindStringSubmatch(link.Path); parts != nil && name != "" {
+			id := parts[2]
+			if parts[1] != "" {
+				id = "uncensored:" + id
+			}
+			info.ActorRefs = append(info.ActorRefs, model.MovieActorRef{Name: name, ID: id})
+		}
 	})
 
 	// Thumb

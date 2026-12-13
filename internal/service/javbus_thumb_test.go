@@ -11,6 +11,30 @@ import (
 	"github.com/metatube-community/metatube-sdk-go/provider/javbus"
 )
 
+func TestJavBusActorReferencesFromMovieOnly(t *testing.T) {
+	var calls atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, `<html><body>
+			<div class="star-name"><a title="First" href="/ja/star/abc?tab=all"></a></div>
+			<div class="star-name"><a title="No link"></a></div>
+			<div class="star-name"><a title="Other site" href="https://other.example/star/abc"></a></div>
+			<div class="star-name"><a title="Second" href="/star/B2/"></a></div>
+			<div class="star-name"><a title="Third" href="/ja/uncensored/star/abc"></a></div>
+			<div class="star-name"><a title="Not a person" href="/ja/genre/abc"></a></div>
+		</body></html>`)
+	}))
+	defer s.Close()
+	m, err := javbus.New().GetMovieInfoByURL(s.URL + "/TEST-001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 || len(m.Actors) != 6 || len(m.ActorRefs) != 3 || m.ActorRefs[0].ID != "abc" || m.ActorRefs[1].Name != "Second" || m.ActorRefs[1].ID != "B2" || m.ActorRefs[2].ID != "uncensored:abc" {
+		t.Fatalf("unexpected actor references: %+v in %d requests", m.ActorRefs, calls.Load())
+	}
+}
+
 func TestJavBusThumbnailStopsAtFirstSuccess(t *testing.T) {
 	var heads atomic.Int32
 	var plural atomic.Bool
